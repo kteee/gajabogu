@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+
+    <style name="Theme.Triply" parent="android:Theme.Material.Light.NoActionBar" />
+
+    <!-- DatePickerDialog 커스텀 테마 (헤더 색상 = 민트, 살짝 진함) -->
+    <style name="Triply.DatePickerDialog" parent="android:Theme.Material.Light.Dialog">
+        <item name="android:colorAccent">#39B499</item>
+        <item name="android:colorPrimary">#39B499</item>
+        <item name="android:windowBackground">@android:color/white</item>
+    </style>
+</resources>

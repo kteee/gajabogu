@@ -1,0 +1,10 @@
+[{
+  "relation": ["delegate_permission/common.handle_all_urls"],
+  "target": {
+    "namespace": "android_app",
+    "package_name": "com.kteee.triply",
+    "sha256_cert_fingerprints": [
+      "ED:F1:C1:8A:20:7A:ED:8E:FB:D1:DC:64:1A:AA:47:18:3C:AA:53:93:BB:53:E7:90:86:6D:57:7D:D9:DF:0C:31"
+    ]
+  }
+}]
