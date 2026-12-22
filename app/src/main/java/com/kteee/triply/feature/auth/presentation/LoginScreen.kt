@@ -52,7 +52,7 @@ fun LoginScreen(
         Spacer(modifier = Modifier.height(4.dp))
 
         Text(
-            text = "새로운 여행, 함께 가보자구!",
+            text = "새로운 여행, 같이 가보자구!",
             fontSize = 16.sp,
             fontWeight = FontWeight.Medium,
             color = Color(0xFF666666),
