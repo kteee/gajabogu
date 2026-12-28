@@ -11,12 +11,9 @@ import org.json.JSONObject
 import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URL
-import java.util.concurrent.ConcurrentHashMap
 import javax.inject.Inject
 
 class RouteRepositoryImpl @Inject constructor() : RouteRepository {
-
-    private val memoryCache = ConcurrentHashMap<String, RouteSegment>()
 
     companion object {
         private const val MAX_RETRIES = 3
@@ -24,15 +21,11 @@ class RouteRepositoryImpl @Inject constructor() : RouteRepository {
     }
 
     override suspend fun getRouteSegment(from: LatLng, to: LatLng, mode: String): RouteSegment {
-        val cacheKey = "%.5f,%.5f_%.5f,%.5f_$mode".format(from.latitude, from.longitude, to.latitude, to.longitude)
-
-        // 같은 구간은 앱이 켜져 있는 동안만 재사용한다.
-        // Google Maps Platform 약관상 경로·소요 시간은 서버에 보관할 수 없어 메모리에만 둔다.
-        memoryCache[cacheKey]?.let { return it }
-
+        // 조회 결과는 여기서 보관하지 않는다. 화면(ViewModel)이 표시 중인 경로만 들고 있고,
+        // 화면을 벗어나면 함께 사라진다 (Google Maps Platform 약관상 경로·소요 시간은 보관 대상이 아님).
         val (encoded, duration) = fetchRouteData(from, to, mode)
-            ?: return RouteSegment(listOf(from, to), fetchedMode = mode).also { memoryCache[cacheKey] = it }
-        return RouteSegment(decodePolyline(encoded), duration, mode).also { memoryCache[cacheKey] = it }
+            ?: return RouteSegment(listOf(from, to), fetchedMode = mode)
+        return RouteSegment(decodePolyline(encoded), duration, mode)
     }
 
     private suspend fun fetchRouteData(from: LatLng, to: LatLng, mode: String): Pair<String, Int?>? =

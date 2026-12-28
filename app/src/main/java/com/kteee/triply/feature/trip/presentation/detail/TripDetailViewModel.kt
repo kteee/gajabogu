@@ -202,7 +202,7 @@ class TripDetailViewModel @Inject constructor(
                         _routeSegments.value = emptyMap()
                         return@collectLatest
                     }
-                    // 이미 올바른 모드로 캐시된 구간은 skip → 변경된 구간만 fetch
+                    // 화면에 이미 올바른 모드로 표시 중인 구간은 skip → 변경된 구간만 fetch
                     val current = _routeSegments.value
                     val pairsToFetch = pairs.filter { (from, to) ->
                         val existing = current[from.id]
