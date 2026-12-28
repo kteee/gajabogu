@@ -106,6 +106,10 @@ class TripDetailViewModel @Inject constructor(
 
     private var lastRouteKey: List<String> = emptyList()
 
+    private companion object {
+        const val PLACE_REFRESH_MS = 30L * 24 * 60 * 60 * 1000 // 30일
+    }
+
     private val tripId: String = savedStateHandle.toRoute<Screen.TripDetail>().tripId
 
     private val _uiState = MutableStateFlow<TripDetailUiState>(TripDetailUiState.Loading)
@@ -216,20 +220,8 @@ class TripDetailViewModel @Inject constructor(
                             }
                         }.awaitAll().toMap()
                     }
-                    val segments = current + newSegments
-                    _routeSegments.value = segments
-
-                    // 소요시간 → moveMin 저장
-                    val toUpdate = pairs.mapNotNull { (from, to) ->
-                        val newMin = segments[from.id]?.durationSeconds?.let { (it + 59) / 60 } ?: return@mapNotNull null
-                        if (to.moveMin != newMin) to.copy(moveMin = newMin) else null
-                    }
-                    if (toUpdate.isNotEmpty()) {
-                        toUpdate.forEach { updateScheduleItemUseCase(it) }
-                        _scheduleItems.value = _scheduleItems.value.map { item ->
-                            toUpdate.find { it.id == item.id } ?: item
-                        }
-                    }
+                    // 소요 시간은 화면에만 쓰고 일정 문서에는 저장하지 않는다 (Google Maps Platform 약관).
+                    _routeSegments.value = current + newSegments
                 } catch (e: Exception) {
                     _routeSegments.value = emptyMap()
                 }
@@ -290,11 +282,48 @@ class TripDetailViewModel @Inject constructor(
         viewModelScope.launch {
             _scheduleLoading.value = true
             getScheduleItemsUseCase(state.trip.id, dayIndex)
-                .onSuccess { items -> _scheduleItems.value = items }
+                .onSuccess { items ->
+                    _scheduleItems.value = items
+                    refreshStalePlaces(items)
+                }
                 .onFailure { e ->
                     _events.send(TripDetailEvent.ShowMessage(e.message ?: "일정을 불러오지 못했어요"))
                 }
             _scheduleLoading.value = false
+        }
+    }
+
+    /**
+     * Google 장소 검색으로 받은 좌표는 30일까지만 보관할 수 있다.
+     * 장소 ID(기한 없이 보관 가능)로 좌표를 다시 받아 와 교체한다.
+     */
+    private fun refreshStalePlaces(items: List<ScheduleItem>) {
+        val now = System.currentTimeMillis()
+        val stale = items.filter { item ->
+            item.placeId != null && (item.placeSyncedAt == null || now - item.placeSyncedAt > PLACE_REFRESH_MS)
+        }
+        if (stale.isEmpty()) return
+        viewModelScope.launch {
+            stale.forEach { item ->
+                val detail = fetchPlaceDetailUseCase(item.placeId!!) ?: return@forEach
+                val refreshed = item.copy(
+                    latitude = detail.latitude,
+                    longitude = detail.longitude,
+                    placeSyncedAt = System.currentTimeMillis(),
+                )
+                updateScheduleItemUseCase(refreshed).onSuccess {
+                    // 그사이 사용자가 바꾼 내용을 덮어쓰지 않도록 좌표 관련 값만 반영
+                    _scheduleItems.value = _scheduleItems.value.map { current ->
+                        if (current.id == item.id && current.placeId == item.placeId) {
+                            current.copy(
+                                latitude = refreshed.latitude,
+                                longitude = refreshed.longitude,
+                                placeSyncedAt = refreshed.placeSyncedAt,
+                            )
+                        } else current
+                    }
+                }
+            }
         }
     }
 
@@ -315,6 +344,8 @@ class TripDetailViewModel @Inject constructor(
     fun addScheduleItem(
         title: String,
         placeName: String?,
+        placeId: String?,
+        placeSyncedAt: Long?,
         lat: Double?,
         lng: Double?,
         startTime: String?,
@@ -331,6 +362,8 @@ class TripDetailViewModel @Inject constructor(
                 order = _scheduleItems.value.size,
                 title = title,
                 placeName = placeName,
+                placeId = placeId,
+                placeSyncedAt = placeSyncedAt,
                 latitude = lat,
                 longitude = lng,
                 startTime = startTime,

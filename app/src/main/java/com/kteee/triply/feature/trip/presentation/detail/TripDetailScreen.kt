@@ -405,19 +405,20 @@ fun TripDetailScreen(
                 viewModel.clearSelectedPlace()
                 viewModel.clearSchedulePhoto()
             },
-            onSave = { t, pName, pLat, pLng, pStartTime, pEndTime, pContent, pPhotoUrl ->
+            onSave = { t, pName, pPlaceId, pPlaceSyncedAt, pLat, pLng, pStartTime, pEndTime, pContent, pPhotoUrl ->
                 val editing = editingScheduleItem
                 if (editing != null) {
                     viewModel.updateScheduleItem(
                         editing.copy(
                             title = t,
-                            placeName = pName, latitude = pLat, longitude = pLng,
+                            placeName = pName, placeId = pPlaceId, placeSyncedAt = pPlaceSyncedAt,
+                            latitude = pLat, longitude = pLng,
                             startTime = pStartTime, endTime = pEndTime,
                             content = pContent, photoUrl = pPhotoUrl,
                         )
                     )
                 } else {
-                    viewModel.addScheduleItem(t, pName, pLat, pLng, pStartTime, pEndTime, pContent, pPhotoUrl)
+                    viewModel.addScheduleItem(t, pName, pPlaceId, pPlaceSyncedAt, pLat, pLng, pStartTime, pEndTime, pContent, pPhotoUrl)
                 }
                 showAddScheduleSheet = false
                 editingScheduleItem = null

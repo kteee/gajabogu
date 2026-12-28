@@ -7,6 +7,7 @@ data class PlacePrediction(
 )
 
 data class PlaceDetail(
+    val placeId: String,
     val name: String,
     val latitude: Double,
     val longitude: Double,

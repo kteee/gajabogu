@@ -4,6 +4,7 @@ import com.google.android.libraries.places.api.model.Place
 import com.google.android.libraries.places.api.net.FetchPlaceRequest
 import com.google.android.libraries.places.api.net.FindAutocompletePredictionsRequest
 import com.google.android.libraries.places.api.net.PlacesClient
+import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
 import com.kteee.triply.feature.trip.domain.ScheduleRepository
 import com.kteee.triply.feature.trip.domain.model.PlaceDetail
@@ -28,6 +29,8 @@ class ScheduleRepositoryImpl @Inject constructor(
                 .await()
             val items = snapshot.documents.mapNotNull { doc ->
                 val data = doc.data ?: return@mapNotNull null
+                // 예전 버전이 저장해 둔 경로 소요 시간은 보관할 수 없는 값이라 지운다.
+                if (data.containsKey("moveMin")) doc.reference.update("moveMin", FieldValue.delete())
                 ScheduleItem(
                     id = doc.id,
                     tripId = tripId,
@@ -35,6 +38,8 @@ class ScheduleRepositoryImpl @Inject constructor(
                     order = (data["order"] as? Long)?.toInt() ?: 0,
                     title = data["title"] as? String ?: "",
                     placeName = data["placeName"] as? String,
+                    placeId = data["placeId"] as? String,
+                    placeSyncedAt = data["placeSyncedAt"] as? Long,
                     latitude = data["latitude"] as? Double,
                     longitude = data["longitude"] as? Double,
                     startTime = data["startTime"] as? String,
@@ -42,7 +47,6 @@ class ScheduleRepositoryImpl @Inject constructor(
                     content = data["content"] as? String,
                     photoUrl = data["photoUrl"] as? String,
                     moveMode = data["moveMode"] as? String,
-                    moveMin = (data["moveMin"] as? Long)?.toInt(),
                     moveNote = data["moveNote"] as? String,
                 )
             }.sortedBy { it.order }
@@ -59,6 +63,8 @@ class ScheduleRepositoryImpl @Inject constructor(
                 "order" to item.order,
                 "title" to item.title,
                 "placeName" to item.placeName,
+                "placeId" to item.placeId,
+                "placeSyncedAt" to item.placeSyncedAt,
                 "latitude" to item.latitude,
                 "longitude" to item.longitude,
                 "startTime" to item.startTime,
@@ -66,7 +72,6 @@ class ScheduleRepositoryImpl @Inject constructor(
                 "content" to item.content,
                 "photoUrl" to item.photoUrl,
                 "moveMode" to item.moveMode,
-                "moveMin" to item.moveMin,
                 "moveNote" to item.moveNote,
                 "createdAt" to System.currentTimeMillis(),
             )
@@ -82,6 +87,8 @@ class ScheduleRepositoryImpl @Inject constructor(
             val updates = mapOf<String, Any?>(
                 "title" to item.title,
                 "placeName" to item.placeName,
+                "placeId" to item.placeId,
+                "placeSyncedAt" to item.placeSyncedAt,
                 "latitude" to item.latitude,
                 "longitude" to item.longitude,
                 "startTime" to item.startTime,
@@ -89,7 +96,6 @@ class ScheduleRepositoryImpl @Inject constructor(
                 "content" to item.content,
                 "photoUrl" to item.photoUrl,
                 "moveMode" to item.moveMode,
-                "moveMin" to item.moveMin,
                 "moveNote" to item.moveNote,
             )
             schedules(item.tripId).document(item.id).update(updates).await()
@@ -148,6 +154,7 @@ class ScheduleRepositoryImpl @Inject constructor(
             val place = response.place
             val loc = place.latLng ?: return null
             PlaceDetail(
+                placeId = placeId,
                 name = place.name ?: "",
                 latitude = loc.latitude,
                 longitude = loc.longitude,

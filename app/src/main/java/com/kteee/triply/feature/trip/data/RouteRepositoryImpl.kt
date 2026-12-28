@@ -1,13 +1,11 @@
 package com.kteee.triply.feature.trip.data
 
 import com.google.android.gms.maps.model.LatLng
-import com.google.firebase.firestore.FirebaseFirestore
 import com.kteee.triply.BuildConfig
 import com.kteee.triply.feature.trip.domain.RouteRepository
 import com.kteee.triply.feature.trip.domain.model.RouteSegment
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import java.io.IOException
@@ -16,14 +14,11 @@ import java.net.URL
 import java.util.concurrent.ConcurrentHashMap
 import javax.inject.Inject
 
-class RouteRepositoryImpl @Inject constructor(
-    private val firestore: FirebaseFirestore,
-) : RouteRepository {
+class RouteRepositoryImpl @Inject constructor() : RouteRepository {
 
     private val memoryCache = ConcurrentHashMap<String, RouteSegment>()
 
     companion object {
-        private const val CACHE_TTL_MS = 30L * 24 * 60 * 60 * 1000 // 30일
         private const val MAX_RETRIES = 3
         private const val RETRY_DELAY_MS = 1_000L
     }
@@ -31,53 +26,13 @@ class RouteRepositoryImpl @Inject constructor(
     override suspend fun getRouteSegment(from: LatLng, to: LatLng, mode: String): RouteSegment {
         val cacheKey = "%.5f,%.5f_%.5f,%.5f_$mode".format(from.latitude, from.longitude, to.latitude, to.longitude)
 
-        // 1) 인메모리 캐시 우선 확인 (즉시 반환)
+        // 같은 구간은 앱이 켜져 있는 동안만 재사용한다.
+        // Google Maps Platform 약관상 경로·소요 시간은 서버에 보관할 수 없어 메모리에만 둔다.
         memoryCache[cacheKey]?.let { return it }
 
-        // 2) Firestore 캐시 확인
-        val cached = getCachedData(cacheKey)
-        val (encoded, duration) = if (cached != null) {
-            cached
-        } else {
-            // 3) Google Directions API 호출
-            val fetched = fetchRouteData(from, to, mode)
-                ?: return RouteSegment(listOf(from, to), fetchedMode = mode).also { memoryCache[cacheKey] = it }
-            saveToCache(cacheKey, fetched.first, fetched.second)
-            fetched
-        }
+        val (encoded, duration) = fetchRouteData(from, to, mode)
+            ?: return RouteSegment(listOf(from, to), fetchedMode = mode).also { memoryCache[cacheKey] = it }
         return RouteSegment(decodePolyline(encoded), duration, mode).also { memoryCache[cacheKey] = it }
-    }
-
-    private suspend fun getCachedData(cacheKey: String): Pair<String, Int?>? {
-        return try {
-            val docRef = firestore.collection("route_cache").document(docId(cacheKey))
-            val doc = docRef.get().await()
-            if (!doc.exists()) return null
-            val createdAt = doc.getLong("createdAt") ?: 0L
-            if (System.currentTimeMillis() - createdAt > CACHE_TTL_MS) {
-                docRef.delete().await()
-                return null
-            }
-            val encoded = doc.getString("encodedPolyline") ?: return null
-            val duration = doc.getLong("durationSeconds")?.toInt()
-            Pair(encoded, duration)
-        } catch (_: Exception) {
-            null
-        }
-    }
-
-    private suspend fun saveToCache(cacheKey: String, encodedPolyline: String, durationSeconds: Int?) {
-        try {
-            val data = mutableMapOf<String, Any>(
-                "encodedPolyline" to encodedPolyline,
-                "createdAt" to System.currentTimeMillis(),
-            )
-            if (durationSeconds != null) data["durationSeconds"] = durationSeconds.toLong()
-            firestore.collection("route_cache")
-                .document(docId(cacheKey))
-                .set(data)
-                .await()
-        } catch (_: Exception) {}
     }
 
     private suspend fun fetchRouteData(from: LatLng, to: LatLng, mode: String): Pair<String, Int?>? =
@@ -118,11 +73,6 @@ class RouteRepositoryImpl @Inject constructor(
                 .getInt("value")
         } catch (_: Exception) { null }
         return Pair(encoded, durationSeconds)
-    }
-
-    private fun docId(cacheKey: String): String {
-        val bytes = java.security.MessageDigest.getInstance("MD5").digest(cacheKey.toByteArray())
-        return bytes.take(10).joinToString("") { "%02x".format(it) }
     }
 
     private fun decodePolyline(encoded: String): List<LatLng> {

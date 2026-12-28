@@ -66,7 +66,7 @@ fun AddEditScheduleSheet(
     onDismiss: () -> Unit,
     onSave: (
         title: String,
-        placeName: String?, lat: Double?, lng: Double?,
+        placeName: String?, placeId: String?, placeSyncedAt: Long?, lat: Double?, lng: Double?,
         startTime: String?, endTime: String?,
         content: String?, photoUrl: String?,
     ) -> Unit,
@@ -82,6 +82,8 @@ fun AddEditScheduleSheet(
     var currentPhotoUrl by remember { mutableStateOf(editItem?.photoUrl) }
 
     var placeName by remember { mutableStateOf(editItem?.placeName) }
+    var placeId       by remember { mutableStateOf(editItem?.placeId) }
+    var placeSyncedAt by remember { mutableStateOf(editItem?.placeSyncedAt) }
     var lat       by remember { mutableStateOf(editItem?.latitude) }
     var lng       by remember { mutableStateOf(editItem?.longitude) }
     var query     by remember { mutableStateOf(editItem?.placeName ?: "") }
@@ -98,6 +100,8 @@ fun AddEditScheduleSheet(
     LaunchedEffect(selectedPlace) {
         selectedPlace?.let { detail ->
             placeName = detail.name
+            placeId = detail.placeId
+            placeSyncedAt = System.currentTimeMillis()
             lat = detail.latitude
             lng = detail.longitude
             query = detail.name
@@ -157,6 +161,7 @@ fun AddEditScheduleSheet(
             onDismiss = { showMapPicker = false },
             onLocationSelected = { name, pickedLat, pickedLng ->
                 placeName = name; lat = pickedLat; lng = pickedLng; query = name
+                placeId = null; placeSyncedAt = null   // 지도에서 직접 고른 위치는 장소 ID가 없음
                 onClearPredictions()
                 showMapPicker = false
                 showPlaceSearch = false
@@ -237,7 +242,7 @@ fun AddEditScheduleSheet(
                     placeName = placeName,
                     icon = Icons.Default.LocationOn,
                     onClick = { showPlaceSearch = true },
-                    onClear = { placeName = null; lat = null; lng = null; query = "" },
+                    onClear = { placeName = null; placeId = null; placeSyncedAt = null; lat = null; lng = null; query = "" },
                 )
 
                 SheetInputField("메모", content, { content = it }, "메모를 입력하세요", singleLine = false)
@@ -288,6 +293,7 @@ fun AddEditScheduleSheet(
                         onSave(
                             title.trim(),
                             placeName?.takeIf { it.isNotBlank() },
+                            placeId, placeSyncedAt,
                             lat, lng,
                             startTime, endTime,
                             content.trim().takeIf { it.isNotBlank() },
