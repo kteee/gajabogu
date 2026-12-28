@@ -1,0 +1,25 @@
+rules_version = '2';
+service firebase.storage {
+  match /b/{bucket}/o {
+
+    // trips/{ownerOrTripId}/... 아래에는 두 종류의 파일이 있다.
+    //  - 커버 사진: trips/{올린 사람 UID}/{파일}
+    //  - 첨부파일·일정 사진: trips/{여행 ID}/...
+    // 커버 사진은 올린 본인만, 나머지는 그 여행의 참여 구성원만 읽고 쓸 수 있다.
+    // (화면에 보여 줄 때는 다운로드 주소를 쓰므로 이 규칙과 무관하다.)
+    function isTripMember(tripId) {
+      return firestore.exists(/databases/(default)/documents/trips/$(tripId))
+        && request.auth.uid in firestore.get(/databases/(default)/documents/trips/$(tripId)).data.members;
+    }
+
+    match /trips/{ownerOrTripId}/{allPaths=**} {
+      allow read, write: if request.auth != null
+        && (request.auth.uid == ownerOrTripId || isTripMember(ownerOrTripId));
+    }
+
+    match /profiles/{userId}/{fileName} {
+      allow read: if request.auth != null;
+      allow write: if request.auth != null && request.auth.uid == userId;
+    }
+  }
+}
