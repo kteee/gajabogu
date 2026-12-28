@@ -1,5 +1,6 @@
 package com.kteee.triply.feature.trip.data
 
+import android.util.Log
 import com.google.android.gms.maps.model.LatLng
 import com.kteee.triply.BuildConfig
 import com.kteee.triply.feature.trip.domain.RouteRepository
@@ -23,6 +24,7 @@ class RouteRepositoryImpl @Inject constructor() : RouteRepository {
     override suspend fun getRouteSegment(from: LatLng, to: LatLng, mode: String): RouteSegment {
         // 조회 결과는 여기서 보관하지 않는다. 화면(ViewModel)이 표시 중인 경로만 들고 있고,
         // 화면을 벗어나면 함께 사라진다 (Google Maps Platform 약관상 경로·소요 시간은 보관 대상이 아님).
+        if (BuildConfig.DEBUG) Log.d("RouteRepository", "route request mode=$mode") // 호출 횟수 확인용
         val (encoded, duration) = fetchRouteData(from, to, mode)
             ?: return RouteSegment(listOf(from, to), fetchedMode = mode)
         return RouteSegment(decodePolyline(encoded), duration, mode)

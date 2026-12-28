@@ -106,6 +106,12 @@ class TripDetailViewModel @Inject constructor(
 
     private var lastRouteKey: List<String> = emptyList()
 
+    // 화면이 들고 있는 각 구간(출발 일정 id 기준)이 어떤 출발·도착·이동수단으로 조회된 것인지
+    private val routeSignatures = mutableMapOf<String, String>()
+
+    private fun routeSignature(from: ScheduleItem, to: ScheduleItem): String =
+        "${from.latitude},${from.longitude}>${to.latitude},${to.longitude}:${to.moveMode ?: "driving"}"
+
     private companion object {
         const val PLACE_REFRESH_MS = 30L * 24 * 60 * 60 * 1000 // 30일
     }
@@ -200,15 +206,19 @@ class TripDetailViewModel @Inject constructor(
 
                     if (pairs.isEmpty()) {
                         _routeSegments.value = emptyMap()
+                        routeSignatures.clear()
                         return@collectLatest
                     }
-                    // 화면에 이미 올바른 모드로 표시 중인 구간은 skip → 변경된 구간만 fetch
-                    val current = _routeSegments.value
+                    // 출발·도착 좌표와 이동수단이 그대로인 구간은 skip → 변경된 구간만 fetch
+                    // (순서를 바꾸거나 장소를 고치면 도착지가 달라지므로 그 구간은 다시 조회한다)
                     val pairsToFetch = pairs.filter { (from, to) ->
-                        val existing = current[from.id]
-                        existing == null || existing.fetchedMode != (to.moveMode ?: "driving")
+                        _routeSegments.value[from.id] == null ||
+                            routeSignatures[from.id] != routeSignature(from, to)
                     }
                     if (pairsToFetch.isEmpty()) return@collectLatest
+                    // 달라진 구간의 예전 경로는 새 결과가 오기 전에 화면에서 먼저 내린다
+                    val current = _routeSegments.value - pairsToFetch.map { it.first.id }.toSet()
+                    _routeSegments.value = current
                     val newSegments = coroutineScope {
                         pairsToFetch.map { (from, to) ->
                             async {
@@ -221,9 +231,15 @@ class TripDetailViewModel @Inject constructor(
                         }.awaitAll().toMap()
                     }
                     // 소요 시간은 화면에만 쓰고 일정 문서에는 저장하지 않는다 (Google Maps Platform 약관).
+                    pairsToFetch.forEach { (from, to) -> routeSignatures[from.id] = routeSignature(from, to) }
                     _routeSegments.value = current + newSegments
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    // 일정이 다시 바뀌어 취소된 경우: 다음 수집에서 처음부터 다시 판단하도록 한다
+                    lastRouteKey = emptyList()
+                    throw e
                 } catch (e: Exception) {
                     _routeSegments.value = emptyMap()
+                    routeSignatures.clear()
                 }
             }
         }
@@ -448,6 +464,7 @@ class TripDetailViewModel @Inject constructor(
 
     fun refreshRoutes() {
         lastRouteKey = emptyList()
+        routeSignatures.clear()
         _routeSegments.value = emptyMap()
     }
 
@@ -461,23 +478,7 @@ class TripDetailViewModel @Inject constructor(
                     _events.send(TripDetailEvent.ShowMessage(e.message ?: "이동수단 변경에 실패했어요"))
                 }
         }
-        // 변경된 구간 하나만 즉시 re-fetch → 지도 즉시 반영
-        viewModelScope.launch {
-            val itemsWithCoords = _scheduleItems.value.filter { it.latitude != null && it.longitude != null }
-            val toIdx = itemsWithCoords.indexOfFirst { it.id == toItemId }
-            if (toIdx > 0) {
-                val from = itemsWithCoords[toIdx - 1]
-                val to = itemsWithCoords[toIdx]
-                try {
-                    val segment = routeRepository.getRouteSegment(
-                        LatLng(from.latitude!!, from.longitude!!),
-                        LatLng(to.latitude!!, to.longitude!!),
-                        mode,
-                    )
-                    _routeSegments.value = _routeSegments.value + (from.id to segment)
-                } catch (_: Exception) {}
-            }
-        }
+        // 바뀐 구간의 경로는 일정 변화를 지켜보는 쪽(init의 수집)에서 그 구간만 다시 조회한다.
     }
 
     fun loadPackingItems() {
